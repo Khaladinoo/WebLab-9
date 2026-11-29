@@ -13,3 +13,8 @@ export function applyToJSON(schema) {
 }
 
 const currentYear = new Date().getFullYear();
+
+const authorSchema = new mongoose.Schema(
+  {
+    
+  })
