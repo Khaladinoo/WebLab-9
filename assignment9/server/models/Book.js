@@ -44,4 +44,25 @@ const bookSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    rating: {
+      type: Number,
+      default: null,
+      min: [1, 'Rating must be between 1 and 5'],
+      max: [5, 'Rating must be between 1 and 5'],
+      validate: [
+        {
+          validator: (v) => v === null || Number.isInteger(v),
+          message: 'Rating must be an integer between 1 and 5, or null',
+        },
+        {
+          validator(v) {
+            if (v !== null && v !== undefined && !this.read) {
+              return false;
+            }
+            return true;
+          },
+          message: 'Rating can only be set when the book is marked as read',
+        },
+      ],
+    },
   })
