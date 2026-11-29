@@ -13,4 +13,10 @@ const bookSchema = new mongoose.Schema(
       minlength: [1, 'Title must be at least 1 character'],
       maxlength: [100, 'Title must be at most 100 characters'],
     },
+
+    author: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Author',
+      required: [true, 'Author is required'],
+    },
   })
