@@ -39,3 +39,5 @@ const authorSchema = new mongoose.Schema(
     strict: true,
   }
 );
+
+applyToJSON(authorSchema);
