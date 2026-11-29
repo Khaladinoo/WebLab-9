@@ -16,5 +16,12 @@ const currentYear = new Date().getFullYear();
 
 const authorSchema = new mongoose.Schema(
   {
-    
+    name: {
+      type: String,
+      required: [true, 'Author name is required'],
+      trim: true,
+      minlength: [1, 'Author name must be at least 1 character'],
+      maxlength: [100, 'Author name must be at most 100 characters'],
+      unique: true,
+    },
   })
