@@ -30,4 +30,13 @@ const bookSchema = new mongoose.Schema(
         message: 'Year must be an integer',
       },
     },
+
+    genre: {
+      type: String,
+      enum: {
+        values: VALID_GENRES,
+        message: `Genre must be one of: ${VALID_GENRES.join(', ')}`,
+      },
+      default: 'other',
+    },
   })
