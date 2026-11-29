@@ -19,4 +19,15 @@ const bookSchema = new mongoose.Schema(
       ref: 'Author',
       required: [true, 'Author is required'],
     },
+
+    year: {
+      type: Number,
+      required: [true, 'Year is required'],
+      min: [1000, 'Year must be at least 1000'],
+      max: [currentYear, `Year cannot exceed ${currentYear}`],
+      validate: {
+        validator: Number.isInteger,
+        message: 'Year must be an integer',
+      },
+    },
   })
