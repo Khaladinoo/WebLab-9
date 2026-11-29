@@ -41,3 +41,5 @@ const authorSchema = new mongoose.Schema(
 );
 
 applyToJSON(authorSchema);
+
+export const Author = mongoose.model('Author', authorSchema);
