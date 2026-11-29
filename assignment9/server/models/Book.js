@@ -6,5 +6,11 @@ const VALID_GENRES = ['fiction', 'non-fiction', 'science', 'history', 'fantasy',
 
 const bookSchema = new mongoose.Schema(
   {
-    
+    title: {
+      type: String,
+      required: [true, 'Title is required'],
+      trim: true,
+      minlength: [1, 'Title must be at least 1 character'],
+      maxlength: [100, 'Title must be at most 100 characters'],
+    },
   })
