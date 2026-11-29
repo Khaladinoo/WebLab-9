@@ -94,3 +94,5 @@ bookSchema.index(
   { unique: true, collation: { locale: 'en', strength: 2 } }
 );
 applyToJSON(bookSchema);
+
+export const Book = mongoose.model('Book', bookSchema);
