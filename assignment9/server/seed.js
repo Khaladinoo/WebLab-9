@@ -21,5 +21,6 @@ async function seed() {
         {name: 'George Orwell' ,born: 1903},
         {name: 'Andy Weir' ,born: 1972},
     ]);
+    const [herbert, harari, tolkien, orwell, weir] = authors;
   }
 }
