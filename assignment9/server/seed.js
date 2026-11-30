@@ -11,6 +11,7 @@ async function seed() {
     await Book.deleteMany({});
     await Author.deleteMany({});
 
-    
+    await Author.init();
+    await Book.init();
   }
 }
