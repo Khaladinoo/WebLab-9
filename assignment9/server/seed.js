@@ -108,3 +108,5 @@ async function seed() {
     console.log('Disconnected from MongoDB.');
   }
 }
+
+seed();
