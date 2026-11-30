@@ -104,6 +104,7 @@ async function seed() {
     console.error('Seed error:', err);
     process.exitCode = 1;
   } finally {
-    
+    await mongoose.disconnect();
+    console.log('Disconnected from MongoDB.');
   }
 }
