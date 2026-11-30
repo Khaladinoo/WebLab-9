@@ -7,5 +7,10 @@ async function seed() {
   try {
     await mongoose.connect(MONGODB_URI, {serverSelectionTimeoutMS: 5000});
     console.log('Connected to MongoDB for seeding...');
+
+    await Book.deleteMany({});
+    await Author.deleteMany({});
+
+    
   }
 }
