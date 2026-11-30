@@ -13,5 +13,13 @@ async function seed() {
 
     await Author.init();
     await Book.init();
+
+    const authors = await Author.insertMany([
+        {name: 'Frank Herbert' ,born: 1920},
+        {name: 'Yuval Noah Harari' ,born: 1976},
+        {name: 'J.R.R  Tolkien' ,born: 1892},
+        {name: 'George Orwell' ,born: 1903},
+        {name: 'Andy Weir' ,born: 1972},
+    ]);
   }
 }
