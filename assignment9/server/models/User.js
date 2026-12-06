@@ -26,5 +26,9 @@ const userSchema = new mongoose.Schema({
       match: [EMAIL_REGEX, 'Please provide a valid email address'],
     },
 
-    
+    passwordHash: {
+      type: String,
+      required: [true, 'Password hash is required'],
+      select: false,
+    },
 })
