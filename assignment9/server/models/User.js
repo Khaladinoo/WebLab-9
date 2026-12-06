@@ -31,4 +31,17 @@ const userSchema = new mongoose.Schema({
       required: [true, 'Password hash is required'],
       select: false,
     },
-})
+
+    role: {
+      type: String,
+      enum: {
+        values: ['user', 'admin'],
+        message: 'Role must be either user or admin',
+      },
+      default: 'user',
+    },
+  },
+  {
+    timestamps: true,
+    strict: true,
+});
