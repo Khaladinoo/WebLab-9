@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { applyToJSON } from './Author.js';
+import { applyToJSON } from './User.js';
 
 const currentYear = new Date().getFullYear();
 const VALID_GENRES = ['fiction', 'non-fiction', 'science', 'history', 'fantasy', 'other'];
@@ -13,13 +13,19 @@ const bookSchema = new mongoose.Schema(
       minlength: [1, 'Title must be at least 1 character'],
       maxlength: [100, 'Title must be at most 100 characters'],
     },
-
+    
     author: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Author',
       required: [true, 'Author is required'],
     },
-
+  
+    owner: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: [true, 'Owner is required'],
+    },
+    // Publication year (required integer between 1000 and current year)
     year: {
       type: Number,
       required: [true, 'Year is required'],
@@ -30,7 +36,6 @@ const bookSchema = new mongoose.Schema(
         message: 'Year must be an integer',
       },
     },
-
     genre: {
       type: String,
       enum: {
@@ -39,7 +44,6 @@ const bookSchema = new mongoose.Schema(
       },
       default: 'other',
     },
-
     read: {
       type: Boolean,
       default: false,
@@ -65,7 +69,6 @@ const bookSchema = new mongoose.Schema(
         },
       ],
     },
-
     tags: {
       type: [
         {
@@ -90,7 +93,7 @@ const bookSchema = new mongoose.Schema(
 );
 
 bookSchema.index(
-  { title: 1, author: 1 },
+  { title: 1, author: 1, owner: 1 },
   { unique: true, collation: { locale: 'en', strength: 2 } }
 );
 applyToJSON(bookSchema);
