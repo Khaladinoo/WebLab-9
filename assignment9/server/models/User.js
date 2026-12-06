@@ -12,3 +12,5 @@ schema.set('toJSON', {
     },
 });
 }
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
