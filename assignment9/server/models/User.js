@@ -45,3 +45,6 @@ const userSchema = new mongoose.Schema({
     timestamps: true,
     strict: true,
 });
+
+applyToJSON(userSchema);
+export const User = mongoose.model('User' , userSchema);
