@@ -14,3 +14,8 @@ schema.set('toJSON', {
 }
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const userSchema = new mongoose.Schema({
+
+    
+})
