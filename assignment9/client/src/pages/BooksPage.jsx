@@ -81,4 +81,14 @@ export default function BooksPage() {
     },
     [q, genre, readFilter, authorFilter, sort, order, page]
   );
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadAuthorsAndStats(controller.signal).catch((err) => {
+      if (err.name !== 'AbortError' && err.status !== 401) {
+        setError(err.message || 'Failed to load initial data');
+      }
+    });
+    return () => controller.abort();
+  }, [loadAuthorsAndStats]);
 }
