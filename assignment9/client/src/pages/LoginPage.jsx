@@ -6,5 +6,11 @@ export default function LoginPage() {
     const {user, token, login, register, sessionMessage, clearSessionMessage } = useAuth();
     const navigate = useNavigate();
     const location = useLocation();
-    
+
+    const [mode, setMode] = useState('login');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState(null);
+  const [errorDetails, setErrorDetails] = useState([]);
 }
