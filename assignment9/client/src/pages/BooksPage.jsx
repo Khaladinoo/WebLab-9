@@ -91,4 +91,10 @@ export default function BooksPage() {
     });
     return () => controller.abort();
   }, [loadAuthorsAndStats]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadBooks(controller.signal);
+    return () => controller.abort();
+  }, [loadBooks]);
 }
