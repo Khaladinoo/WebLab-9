@@ -50,4 +50,35 @@ export default function BooksPage() {
     setAuthors(authorsData);
     setStats(statsData);
   }, []);
+
+  const loadBooks = useCallback(
+    async (signal) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const { data, totalCount } = await fetchBooks(
+          {
+            q: q.trim(),
+            genre,
+            read: readFilter,
+            author: authorFilter,
+            sort,
+            order,
+            limit: PAGE_LIMIT,
+            page,
+          },
+          signal
+        );
+        setBooks(data);
+        setTotalBooks(totalCount ?? data.length);
+      } catch (err) {
+        if (err.name !== 'AbortError' && err.status !== 401) {
+          setError(err.message || 'Failed to load books');
+        }
+      } finally {
+        setLoading(false);
+      }
+    },
+    [q, genre, readFilter, authorFilter, sort, order, page]
+  );
 }
