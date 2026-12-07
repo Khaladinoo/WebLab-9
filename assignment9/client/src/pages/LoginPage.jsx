@@ -13,4 +13,9 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
   const [errorDetails, setErrorDetails] = useState([]);
+
+  const destination = location.state?.from?.pathname || '/books';
+  if (token && user) {
+    return <Navigate to={destination} replace />;
+  }
 }
