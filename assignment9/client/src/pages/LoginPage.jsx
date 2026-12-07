@@ -18,4 +18,11 @@ export default function LoginPage() {
   if (token && user) {
     return <Navigate to={destination} replace />;
   }
+
+  function switchMode(nextMode) {
+    setMode(nextMode);
+    setError(null);
+    setErrorDetails([]);
+    clearSessionMessage();
+  }
 }
