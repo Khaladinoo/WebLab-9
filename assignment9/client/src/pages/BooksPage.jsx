@@ -102,4 +102,25 @@ export default function BooksPage() {
     setter(value);
     setPage(1);
   }
+
+  async function handleAddAuthor(e) {
+    e.preventDefault();
+    setAuthorBusy(true);
+    setAuthorError(null);
+    try {
+      const payload = {
+        name: newAuthorName,
+        ...(newAuthorBorn !== '' ? { born: Number(newAuthorBorn) } : {}),
+      };
+      await createAuthor(payload);
+      setNewAuthorName('');
+      setNewAuthorBorn('');
+      await loadAuthorsAndStats();
+    } catch (err) {
+      const detailsText = err.details?.length ? `: ${err.details.join(', ')}` : '';
+      setAuthorError(`${err.message}${detailsText}`);
+    } finally {
+      setAuthorBusy(false);
+    }
+  }
 }
