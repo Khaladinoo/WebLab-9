@@ -123,4 +123,14 @@ export default function BooksPage() {
       setAuthorBusy(false);
     }
   }
+
+  async function handleSaveBook(payload, id) {
+    if (id) {
+      await updateBook(id, payload);
+      setEditingBook(null);
+    } else {
+      await createBook(payload);
+    }
+    await Promise.all([loadBooks(), loadAuthorsAndStats()]);
+  }
 }
