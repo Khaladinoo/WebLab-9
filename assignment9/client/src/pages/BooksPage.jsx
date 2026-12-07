@@ -97,4 +97,9 @@ export default function BooksPage() {
     loadBooks(controller.signal);
     return () => controller.abort();
   }, [loadBooks]);
+
+  function updateFilter(setter, value) {
+    setter(value);
+    setPage(1);
+  }
 }
