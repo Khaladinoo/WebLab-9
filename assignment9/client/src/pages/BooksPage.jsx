@@ -124,6 +124,23 @@ export default function BooksPage() {
     }
   }
 
+  async function handleDeleteAuthor(id) {
+    setAuthorBusy(true);
+    setAuthorError(null);
+    try {
+      await deleteAuthor(id);
+      if (authorFilter === id) {
+        setAuthorFilter('');
+        setPage(1);
+      }
+      await loadAuthorsAndStats();
+    } catch (err) {
+      setAuthorError(err.message || 'Failed to delete author');
+    } finally {
+      setAuthorBusy(false);
+    }
+  }
+
   async function handleSaveBook(payload, id) {
     if (id) {
       await updateBook(id, payload);
