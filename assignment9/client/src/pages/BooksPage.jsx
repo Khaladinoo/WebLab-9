@@ -24,4 +24,11 @@ export default function BooksPage() {
   const [authors, setAuthors] = useState([]);
   const [stats, setStats] = useState(null);
 
+  const [q, setQ] = useState('');
+  const [genre, setGenre] = useState('');
+  const [readFilter, setReadFilter] = useState('');
+  const [authorFilter, setAuthorFilter] = useState('');
+  const [sort, setSort] = useState('createdAt');
+  const [order, setOrder] = useState('asc');
+  const [page, setPage] = useState(1);
 }
