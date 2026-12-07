@@ -1,14 +1,28 @@
 // Base API URL loaded from Vite environment variables
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
-// Shared HTTP request helper handling JSON parsing, abort signals, headers, and detailed validation errors
+// Module-level token and unauthorized callback so the token is ready before the first request on reload
+let authToken = null;
+let onUnauthorizedCallback = null;
+
+export function setAuthToken(token) {
+  authToken = token || null;
+}
+
+export function setUnauthorizedHandler(handler) {
+  onUnauthorizedCallback = handler;
+}
+
+// Shared HTTP request helper handling Bearer token injection, 401 session expiry, abort signals, and validation details
 export async function apiRequest(path, options = {}) {
   const { headers: customHeaders, body, ...restOptions } = options;
+  const sentToken = authToken;
 
   const config = {
     ...restOptions,
     headers: {
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...(sentToken ? { Authorization: `Bearer ${sentToken}` } : {}),
       ...customHeaders,
     },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
@@ -16,7 +30,11 @@ export async function apiRequest(path, options = {}) {
 
   const response = await fetch(`${API_URL}${path}`, config);
 
-  // Handle 204 No Content responses (e.g., DELETE)
+  // Trigger session expiration handler if API returns 401 while a token was sent
+  if (response.status === 401 && sentToken && typeof onUnauthorizedCallback === 'function') {
+    onUnauthorizedCallback();
+  }
+
   if (response.status === 204) {
     return { data: null, totalCount: null };
   }
