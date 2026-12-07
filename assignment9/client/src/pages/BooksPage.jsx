@@ -41,4 +41,13 @@ export default function BooksPage() {
   const [newAuthorBorn, setNewAuthorBorn] = useState('');
   const [authorBusy, setAuthorBusy] = useState(false);
   const [authorError, setAuthorError] = useState(null);
+
+  const loadAuthorsAndStats = useCallback(async (signal) => {
+    const [authorsData, statsData] = await Promise.all([
+      fetchAuthors(signal),
+      fetchStats(signal),
+    ]);
+    setAuthors(authorsData);
+    setStats(statsData);
+  }, []);
 }
