@@ -14,3 +14,8 @@ export async function loginUser(email, password){
     });
     return data;
 }
+
+export async function fetchMe(signal){
+    const {data} = await apiRequest('/api/me', {signal });
+    return data;
+}
