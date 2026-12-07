@@ -25,3 +25,39 @@ export function validateId(req, res, next) {
   next();
 }
 
+export async function requireAuth(req, res, next) {
+  try {
+    const authHeader = req.headers.authorization;
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return sendUnauthorized(res, 'Missing or invalid authorization token');
+    }
+
+    const token = authHeader.slice(7).trim();
+    if (!token) {
+      return sendUnauthorized(res, 'Missing or invalid authorization token');
+    }
+
+    let payload;
+    try {
+      payload = jwt.verify(token, process.env.JWT_SECRET, {
+        algorithms: ['HS256'],
+      });
+    } catch {
+      return sendUnauthorized(res, 'Invalid or expired token');
+    }
+
+    if (!payload?.sub || !mongoose.isValidObjectId(payload.sub)) {
+      return sendUnauthorized(res, 'Invalid token payload');
+    }
+    const user = await User.findById(payload.sub);
+    if (!user) {
+      return sendUnauthorized(res, 'User no longer exists');
+    }
+
+    req.user = user;
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+
