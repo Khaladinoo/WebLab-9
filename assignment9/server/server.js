@@ -1,31 +1,57 @@
 import express from 'express';
 import cors from 'cors';
 import mongoose from 'mongoose';
+import bcrypt from 'bcrypt';
+import jwt from 'jsonwebtoken';
+import { User } from './models/User.js';
 import { Author } from './models/Author.js';
 import { Book } from './models/Book.js';
+import {
+  requestLogger,
+  validateId,
+  requireAuth,
+  requireRole,
+  sendUnauthorized,
+} from './middleware/auth.js';
 
-// Load configuration from environment variables with default fallbacks
+// Load configuration from environment variables
 const PORT = process.env.PORT || 3000;
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
 const MONGODB_URI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/readinglist';
+const JWT_SECRET = process.env.JWT_SECRET;
+const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '1h';
+
+// Enforce strong JWT_SECRET presence (>= 32 characters) before starting the server
+if (!JWT_SECRET || JWT_SECRET.length < 32) {
+  console.error('FATAL: JWT_SECRET must be set in environment and be at least 32 characters long.');
+  process.exit(1);
+}
+
+// Pre-computed dummy bcrypt hash (cost 12) used when login email is not found to equalize response timing
+const DUMMY_PASSWORD_HASH = '$2b$12$C6UzMDM.H6dfI/f/IKcEeO9.2d5F5mE/2F3wR9N8B1xL7Q0kS6u1a';
 
 const VALID_GENRES = ['fiction', 'non-fiction', 'science', 'history', 'fantasy', 'other'];
 const VALID_SORTS = ['title', 'year', 'rating', 'createdAt'];
 
 const app = express();
 
-// Configure CORS strictly for the single frontend client origin and expose X-Total-Count header
+// ==========================================
+// 1. GLOBAL MIDDLEWARE (DELIBERATE ORDER)
+// ==========================================
+
+// 1) CORS must run before requireAuth so browser OPTIONS preflight requests never fail without a token
 app.use(
   cors({
     origin: CLIENT_ORIGIN,
-    exposedHeaders: ['X-Total-Count', 'Location'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    exposedHeaders: ['X-Total-Count', 'Location', 'WWW-Authenticate'],
   })
 );
 
-// Parse incoming JSON payloads
+// 2) Parse incoming JSON bodies
 app.use(express.json());
 
-// Catch malformed JSON syntax errors and respond with 400 JSON instead of Express HTML
+// 3) Catch malformed JSON syntax errors early and return 400 JSON
 app.use((err, req, res, next) => {
   if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
     return res.status(400).json({ error: 'Malformed JSON in request body' });
@@ -33,14 +59,12 @@ app.use((err, req, res, next) => {
   next(err);
 });
 
+// 4) Request logger logs method, URL, status code, and duration on response finish (never bodies or tokens)
+app.use(requestLogger);
+
 // Helper to escape special regex characters in user search queries
 function escapeRegex(text) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-// Helper to validate ObjectId format cleanly
-function isValidId(id) {
-  return mongoose.isValidObjectId(id);
 }
 
 // Unified database error translator converting Mongoose/MongoDB errors into standard HTTP responses
@@ -58,11 +82,104 @@ function handleDatabaseError(err, res, next) {
   return next(err);
 }
 
+// Helper to validate registration/login email and password input rules
+function validateCredentials(email, password, { enforcePasswordPolicy = false } = {}) {
+  const details = [];
+  if (typeof email !== 'string' || email.trim().length === 0) {
+    details.push('Email must be a non-empty string');
+  }
+  if (typeof password !== 'string' || password.length === 0) {
+    details.push('Password must be a non-empty string');
+  } else if (enforcePasswordPolicy) {
+    if (password.length < 8) {
+      details.push('Password must be at least 8 characters long');
+    }
+    if (Buffer.byteLength(password, 'utf8') > 72) {
+      details.push('Password must not exceed 72 bytes');
+    }
+  }
+  return details;
+}
+
 // ==========================================
-// AUTHORS ROUTES (/api/authors)
+// 2. PUBLIC AUTH ROUTES (/api/auth)
 // ==========================================
 
-// GET /api/authors - Retrieve all authors sorted alphabetically by name
+// POST /api/auth/register - Create a normal user account (ignores any role field in request body)
+app.post('/api/auth/register', async (req, res, next) => {
+  try {
+    const { email, password } = req.body || {};
+    const details = validateCredentials(email, password, { enforcePasswordPolicy: true });
+    if (details.length > 0) {
+      return res.status(400).json({ error: 'Validation failed', details });
+    }
+
+    const passwordHash = await bcrypt.hash(password, 12);
+    const user = new User({
+      email,
+      passwordHash,
+      role: 'user',
+    });
+
+    await user.save();
+    res.status(201).json(user);
+  } catch (err) {
+    handleDatabaseError(err, res, next);
+  }
+});
+
+// POST /api/auth/login - Authenticate credentials and issue a signed HS256 JWT
+app.post('/api/auth/login', async (req, res, next) => {
+  try {
+    const { email, password } = req.body || {};
+    const details = validateCredentials(email, password, { enforcePasswordPolicy: false });
+    if (details.length > 0) {
+      return res.status(400).json({ error: 'Validation failed', details });
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+    const user = await User.findOne({ email: normalizedEmail }).select('+passwordHash');
+
+    // Run bcrypt.compare even when user does not exist to prevent timing-based email enumeration
+    const hashToCompare = user ? user.passwordHash : DUMMY_PASSWORD_HASH;
+    const isMatch = await bcrypt.compare(password, hashToCompare);
+
+    if (!user || !isMatch) {
+      return sendUnauthorized(res, 'Invalid email or password');
+    }
+
+    const token = jwt.sign(
+      { sub: user.id, role: user.role },
+      JWT_SECRET,
+      { algorithm: 'HS256', expiresIn: JWT_EXPIRES_IN }
+    );
+
+    res.json({
+      token,
+      user: user.toJSON(),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ==========================================
+// 3. PROTECTED AUTH ROUTE (/api/me)
+// ==========================================
+
+// GET /api/me - Return the authenticated user's profile
+app.get('/api/me', requireAuth, (req, res) => {
+  res.json(req.user);
+});
+
+// ==========================================
+// 4. PROTECTED AUTHORS ROUTES (/api/authors)
+// ==========================================
+
+// Require authentication for all /api/authors endpoints
+app.use('/api/authors', requireAuth);
+
+// GET /api/authors - List all shared authors sorted alphabetically
 app.get('/api/authors', async (req, res, next) => {
   try {
     const authors = await Author.find().sort({ name: 1 });
@@ -72,12 +189,9 @@ app.get('/api/authors', async (req, res, next) => {
   }
 });
 
-// GET /api/authors/:id - Retrieve a single author by ObjectId
-app.get('/api/authors/:id', async (req, res, next) => {
+// GET /api/authors/:id - Retrieve a single author by ID
+app.get('/api/authors/:id', validateId, async (req, res, next) => {
   try {
-    if (!isValidId(req.params.id)) {
-      return res.status(400).json({ error: 'Invalid author ID format' });
-    }
     const author = await Author.findById(req.params.id);
     if (!author) {
       return res.status(404).json({ error: 'Author not found' });
@@ -88,7 +202,7 @@ app.get('/api/authors/:id', async (req, res, next) => {
   }
 });
 
-// POST /api/authors - Create a new author and return 201 with Location header
+// POST /api/authors - Any authenticated user can create a new author
 app.post('/api/authors', async (req, res, next) => {
   try {
     const { id, ...body } = req.body || {};
@@ -100,12 +214,9 @@ app.post('/api/authors', async (req, res, next) => {
   }
 });
 
-// PATCH /api/authors/:id - Partially update an existing author using find -> change -> save()
-app.patch('/api/authors/:id', async (req, res, next) => {
+// PATCH /api/authors/:id - Admin-only author update
+app.patch('/api/authors/:id', validateId, requireRole('admin'), async (req, res, next) => {
   try {
-    if (!isValidId(req.params.id)) {
-      return res.status(400).json({ error: 'Invalid author ID format' });
-    }
     const author = await Author.findById(req.params.id);
     if (!author) {
       return res.status(404).json({ error: 'Author not found' });
@@ -121,18 +232,14 @@ app.patch('/api/authors/:id', async (req, res, next) => {
   }
 });
 
-// DELETE /api/authors/:id - Delete an author only if they have no associated books
-app.delete('/api/authors/:id', async (req, res, next) => {
+// DELETE /api/authors/:id - Admin-only author deletion (still 409 if any user has books by this author)
+app.delete('/api/authors/:id', validateId, requireRole('admin'), async (req, res, next) => {
   try {
-    if (!isValidId(req.params.id)) {
-      return res.status(400).json({ error: 'Invalid author ID format' });
-    }
     const author = await Author.findById(req.params.id);
     if (!author) {
       return res.status(404).json({ error: 'Author not found' });
     }
 
-    // Referential integrity check: prevent deleting an author who still has books
     const bookCount = await Book.countDocuments({ author: author._id });
     if (bookCount > 0) {
       return res.status(409).json({
@@ -148,24 +255,26 @@ app.delete('/api/authors/:id', async (req, res, next) => {
 });
 
 // ==========================================
-// BOOKS ROUTES (/api/books)
+// 5. PROTECTED & OWNER-SCOPED BOOKS ROUTES (/api/books)
 // ==========================================
 
-// GET /api/books - Filter, search, sort, and paginate books with X-Total-Count header
+// Require authentication for all /api/books endpoints
+app.use('/api/books', requireAuth);
+
+// GET /api/books - Filter, search, sort, and paginate ONLY the authenticated user's books
 app.get('/api/books', async (req, res, next) => {
   try {
     const { genre, read, author, tag, q, sort = 'createdAt', order = 'asc', limit = '10', page = '1' } = req.query;
 
-    // Reject repeated query parameters (e.g., ?genre=fiction&genre=history)
     for (const val of Object.values(req.query)) {
       if (Array.isArray(val)) {
         return res.status(400).json({ error: 'Repeated query parameters are not allowed' });
       }
     }
 
-    const filter = {};
+    // Scope every book query strictly to the authenticated owner
+    const filter = { owner: req.user._id };
 
-    // Validate and apply genre filter
     if (genre !== undefined) {
       if (!VALID_GENRES.includes(genre)) {
         return res.status(400).json({ error: 'Invalid genre query parameter' });
@@ -173,7 +282,6 @@ app.get('/api/books', async (req, res, next) => {
       filter.genre = genre;
     }
 
-    // Validate and apply read boolean filter
     if (read !== undefined) {
       if (read !== 'true' && read !== 'false') {
         return res.status(400).json({ error: 'Invalid read query parameter; must be true or false' });
@@ -181,15 +289,13 @@ app.get('/api/books', async (req, res, next) => {
       filter.read = read === 'true';
     }
 
-    // Validate and apply author ObjectId filter
     if (author !== undefined) {
-      if (!isValidId(author)) {
+      if (!mongoose.isValidObjectId(author)) {
         return res.status(400).json({ error: 'Invalid author ID in query parameter' });
       }
       filter.author = author;
     }
 
-    // Validate and apply tag filter
     if (tag !== undefined) {
       if (typeof tag !== 'string' || tag.trim().length === 0) {
         return res.status(400).json({ error: 'Invalid tag query parameter' });
@@ -197,7 +303,6 @@ app.get('/api/books', async (req, res, next) => {
       filter.tags = tag.trim().toLowerCase();
     }
 
-    // Validate and apply case-insensitive title search regex
     if (q !== undefined) {
       if (typeof q !== 'string') {
         return res.status(400).json({ error: 'Invalid search query parameter' });
@@ -207,7 +312,6 @@ app.get('/api/books', async (req, res, next) => {
       }
     }
 
-    // Validate sort field and order direction
     if (!VALID_SORTS.includes(sort)) {
       return res.status(400).json({ error: `Invalid sort field; must be one of: ${VALID_SORTS.join(', ')}` });
     }
@@ -215,7 +319,6 @@ app.get('/api/books', async (req, res, next) => {
       return res.status(400).json({ error: 'Invalid order parameter; must be asc or desc' });
     }
 
-    // Validate pagination parameters (limit: 1..50, page: >= 1)
     const parsedLimit = Number(limit);
     const parsedPage = Number(page);
     if (!Number.isInteger(parsedLimit) || parsedLimit < 1 || parsedLimit > 50) {
@@ -228,7 +331,6 @@ app.get('/api/books', async (req, res, next) => {
     const sortDir = order === 'asc' ? 1 : -1;
     const skip = (parsedPage - 1) * parsedLimit;
 
-    // Execute paginated query with populated author and total count query concurrently
     const [books, totalCount] = await Promise.all([
       Book.find(filter)
         .populate('author', 'name')
@@ -245,13 +347,10 @@ app.get('/api/books', async (req, res, next) => {
   }
 });
 
-// GET /api/books/:id - Retrieve a single book by ObjectId with populated author
-app.get('/api/books/:id', async (req, res, next) => {
+// GET /api/books/:id - Retrieve a single book owned by the caller (404 if missing or owned by another user)
+app.get('/api/books/:id', validateId, async (req, res, next) => {
   try {
-    if (!isValidId(req.params.id)) {
-      return res.status(400).json({ error: 'Invalid book ID format' });
-    }
-    const book = await Book.findById(req.params.id).populate('author', 'name');
+    const book = await Book.findOne({ _id: req.params.id, owner: req.user._id }).populate('author', 'name');
     if (!book) {
       return res.status(404).json({ error: 'Book not found' });
     }
@@ -261,14 +360,13 @@ app.get('/api/books/:id', async (req, res, next) => {
   }
 });
 
-// POST /api/books - Create a new book after verifying the referenced author exists
+// POST /api/books - Create a new book owned by the authenticated caller (ignores any owner field in body)
 app.post('/api/books', async (req, res, next) => {
   try {
-    const { id, ...body } = req.body || {};
+    const { id, owner, ...body } = req.body || {};
 
-    // Verify author ID validity and existence in the database
     if (body.author !== undefined) {
-      if (!isValidId(body.author)) {
+      if (!mongoose.isValidObjectId(body.author)) {
         return res.status(400).json({ error: 'Invalid author ID format' });
       }
       const authorExists = await Author.exists({ _id: body.author });
@@ -277,7 +375,10 @@ app.post('/api/books', async (req, res, next) => {
       }
     }
 
-    const book = new Book(body);
+    const book = new Book({
+      ...body,
+      owner: req.user._id,
+    });
     await book.save();
     await book.populate('author', 'name');
 
@@ -287,22 +388,18 @@ app.post('/api/books', async (req, res, next) => {
   }
 });
 
-// PUT /api/books/:id - Fully replace an existing book record (omitted optional fields reset to defaults)
-app.put('/api/books/:id', async (req, res, next) => {
+// PUT /api/books/:id - Replace an existing book owned by the caller (owner cannot be changed)
+app.put('/api/books/:id', validateId, async (req, res, next) => {
   try {
-    if (!isValidId(req.params.id)) {
-      return res.status(400).json({ error: 'Invalid book ID format' });
-    }
-    const book = await Book.findById(req.params.id);
+    const book = await Book.findOne({ _id: req.params.id, owner: req.user._id });
     if (!book) {
       return res.status(404).json({ error: 'Book not found' });
     }
 
-    const { id, ...body } = req.body || {};
+    const { id, owner, ...body } = req.body || {};
 
-    // Verify referenced author exists if provided
     if (body.author !== undefined) {
-      if (!isValidId(body.author)) {
+      if (!mongoose.isValidObjectId(body.author)) {
         return res.status(400).json({ error: 'Invalid author ID format' });
       }
       const authorExists = await Author.exists({ _id: body.author });
@@ -311,7 +408,6 @@ app.put('/api/books/:id', async (req, res, next) => {
       }
     }
 
-    // Assign full replacement payload, resetting omitted optional fields to schema defaults
     book.title = body.title;
     book.author = body.author;
     book.year = body.year;
@@ -329,22 +425,18 @@ app.put('/api/books/:id', async (req, res, next) => {
   }
 });
 
-// PATCH /api/books/:id - Partially update an existing book using find -> change -> save()
-app.patch('/api/books/:id', async (req, res, next) => {
+// PATCH /api/books/:id - Partially update an existing book owned by the caller (owner cannot be changed)
+app.patch('/api/books/:id', validateId, async (req, res, next) => {
   try {
-    if (!isValidId(req.params.id)) {
-      return res.status(400).json({ error: 'Invalid book ID format' });
-    }
-    const book = await Book.findById(req.params.id);
+    const book = await Book.findOne({ _id: req.params.id, owner: req.user._id });
     if (!book) {
       return res.status(404).json({ error: 'Book not found' });
     }
 
-    const { id, ...updates } = req.body || {};
+    const { id, owner, ...updates } = req.body || {};
 
-    // Verify referenced author exists if author is being updated
     if (updates.author !== undefined) {
-      if (!isValidId(updates.author)) {
+      if (!mongoose.isValidObjectId(updates.author)) {
         return res.status(400).json({ error: 'Invalid author ID format' });
       }
       const authorExists = await Author.exists({ _id: updates.author });
@@ -353,7 +445,6 @@ app.patch('/api/books/:id', async (req, res, next) => {
       }
     }
 
-    // Automatically clear rating if read is explicitly toggled to false without setting rating to null
     if (updates.read === false && updates.rating === undefined) {
       updates.rating = null;
     }
@@ -368,13 +459,10 @@ app.patch('/api/books/:id', async (req, res, next) => {
   }
 });
 
-// DELETE /api/books/:id - Delete a book by ObjectId and return 204 No Content
-app.delete('/api/books/:id', async (req, res, next) => {
+// DELETE /api/books/:id - Delete a book owned by the caller (404 if missing or owned by another user)
+app.delete('/api/books/:id', validateId, async (req, res, next) => {
   try {
-    if (!isValidId(req.params.id)) {
-      return res.status(400).json({ error: 'Invalid book ID format' });
-    }
-    const book = await Book.findByIdAndDelete(req.params.id);
+    const book = await Book.findOneAndDelete({ _id: req.params.id, owner: req.user._id });
     if (!book) {
       return res.status(404).json({ error: 'Book not found' });
     }
@@ -385,13 +473,13 @@ app.delete('/api/books/:id', async (req, res, next) => {
 });
 
 // ==========================================
-// STATISTICS ROUTE (/api/stats)
+// 6. PROTECTED & OWNER-SCOPED STATS ROUTE (/api/stats)
 // ==========================================
 
-// GET /api/stats - Compute live reading statistics directly from MongoDB
-app.get('/api/stats', async (req, res, next) => {
+// GET /api/stats - Compute reading statistics strictly from the authenticated caller's books
+app.get('/api/stats', requireAuth, async (req, res, next) => {
   try {
-    const books = await Book.find({}, 'read rating genre');
+    const books = await Book.find({ owner: req.user._id }, 'read rating genre');
 
     const total = books.length;
     const read = books.filter((b) => b.read).length;
@@ -421,26 +509,27 @@ app.get('/api/stats', async (req, res, next) => {
 });
 
 // ==========================================
-// ERROR HANDLING & SERVER STARTUP
+// 7. FALLBACK & GLOBAL ERROR MIDDLEWARE
 // ==========================================
 
-// 404 fallback for any unmatched /api route
+// 404 fallback for unmatched /api routes
 app.use('/api', (req, res) => {
   res.status(404).json({ error: 'Not found' });
 });
 
-// Four-parameter global error middleware logging internal errors and returning safe 500 JSON
+// Four-parameter global error middleware returning safe 500 JSON
 app.use((err, req, res, _next) => {
   console.error('Unhandled server error:', err);
   res.status(500).json({ error: 'Something went wrong' });
 });
 
-// Connect to MongoDB, ensure model indexes are ready, and start listening
+// Connect to MongoDB, initialize indexes (rebuilding updated Book index), and start server
 async function startServer() {
   try {
     await mongoose.connect(MONGODB_URI, { serverSelectionTimeoutMS: 5000 });
     console.log('Connected to MongoDB.');
 
+    await User.init();
     await Author.init();
     await Book.init();
     console.log('Database indexes initialized.');
