@@ -133,4 +133,17 @@ export default function BooksPage() {
     }
     await Promise.all([loadBooks(), loadAuthorsAndStats()]);
   }
+
+  async function handleToggleRead(book) {
+    setBusy(true);
+    setError(null);
+    try {
+      await patchBook(book.id, { read: !book.read });
+      await Promise.all([loadBooks(), loadAuthorsAndStats()]);
+    } catch (err) {
+      setError(err.message || 'Failed to update book');
+    } finally {
+      setBusy(false);
+    }
+  }
 }
