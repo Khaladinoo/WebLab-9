@@ -146,4 +146,17 @@ export default function BooksPage() {
       setBusy(false);
     }
   }
+
+  async function handleRateBook(id, rating) {
+    setBusy(true);
+    setError(null);
+    try {
+      await patchBook(id, { rating });
+      await Promise.all([loadBooks(), loadAuthorsAndStats()]);
+    } catch (err) {
+      setError(err.message || 'Failed to update rating');
+    } finally {
+      setBusy(false);
+    }
+  }
 }
