@@ -36,4 +36,9 @@ export default function BooksPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [editingBook, setEditingBook] = useState(null);
+
+  const [newAuthorName, setNewAuthorName] = useState('');
+  const [newAuthorBorn, setNewAuthorBorn] = useState('');
+  const [authorBusy, setAuthorBusy] = useState(false);
+  const [authorError, setAuthorError] = useState(null);
 }
