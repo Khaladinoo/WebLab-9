@@ -31,4 +31,9 @@ export default function BooksPage() {
   const [sort, setSort] = useState('createdAt');
   const [order, setOrder] = useState('asc');
   const [page, setPage] = useState(1);
+
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [editingBook, setEditingBook] = useState(null);
 }
