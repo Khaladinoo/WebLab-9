@@ -18,6 +18,10 @@ const PAGE_LIMIT = 5;
 export default function BooksPage() {
   const { user, logout } = useAuth();
   const isAdmin = user?.role === 'admin';
-    
+
+  const [books, setBooks] = useState([]);
+  const [totalBooks, setTotalBooks] = useState(0);
+  const [authors, setAuthors] = useState([]);
+  const [stats, setStats] = useState(null);
 
 }
