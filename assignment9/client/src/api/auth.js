@@ -7,3 +7,10 @@ export async function registerUser(email, password){
     });
     return data;
 }
+export async function loginUser(email, password){
+    const {data} = await apiRequest('/api/auth/login', {
+        method: 'POST',
+        body: {email, password},
+    });
+    return data;
+}
